@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+pending=/run/miro-reboot
+recovery=/var/lib/miro-recovery-once
+helper=/usr/local/libexec/miro-restart2
+
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || exit 2
+if [ "$#" = 2 ] && [ "$2" != --check ]; then exit 2; fi
+
+case $1 in
+    poweroff|reboot)
+        echo "OpenRC: $1."
+        ;;
+    recovery)
+        echo 'Recovery: one-time TWRP boot via /var/lib/miro-recovery-once.'
+        ;;
+    bootloader)
+        [ -x "$helper" ] && [ -L /etc/runlevels/shutdown/miro-reboot-target ] || {
+            echo 'Miro shutdown service is not installed.' >&2
+            exit 1
+        }
+        "$helper" --check
+        echo 'If Sony ignores the Fastboot request: power off, hold Vol+, then connect USB.'
+        ;;
+    *) exit 2;;
+esac
+lun=/sys/class/android_usb/android0/f_mass_storage/lun/file
+if [ -r "$lun" ] && grep -q mmcblk0p16 "$lun"; then
+    echo 'Eject Storage on the computer and switch back to USB Network before rebooting.' >&2
+    exit 1
+fi
+if [ "$#" = 2 ]; then
+    echo 'Dry run: no reboot requested.'
+    exit 0
+fi
+[ "$(id -u)" = 0 ] || { echo 'Run this command with doas.' >&2; exit 1; }
+
+if ! mkdir -m 700 "$pending"; then
+    echo 'A Miro reboot has already been requested.' >&2
+    exit 1
+fi
+created=
+# Retain the request only if init accepted the normal shutdown signal.
+trap 'if [ -n "$created" ]; then rmdir "$created"; fi; rmdir "$pending"' EXIT
+trap 'exit 1' HUP INT TERM
+if [ -e "$recovery" ] || [ -L "$recovery" ]; then
+    echo 'A one-time TWRP boot is already pending.' >&2
+    exit 1
+fi
+case $1 in
+    recovery|bootloader)
+        if [ "$1" = recovery ]; then request=$recovery; else request=$pending/bootloader; fi
+        mkdir -m 700 "$request"
+        created=$request
+        /sbin/reboot
+        ;;
+    reboot) /sbin/reboot;;
+    poweroff) /sbin/poweroff;;
+esac
+trap - EXIT

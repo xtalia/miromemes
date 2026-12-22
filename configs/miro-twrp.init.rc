@@ -1,0 +1,26 @@
+on early-init
+    start ueventd
+
+on init
+    export PATH /usr/sbin:/usr/bin:/sbin
+    export LD_LIBRARY_PATH /sbin
+    export ANDROID_ROOT /system
+    export ANDROID_DATA /data
+    export EXTERNAL_STORAGE /external_sd
+    export SECONDARY_STORAGE /external_sd
+    mkdir /external_sd 0755 root root
+    mkdir /cache 0755 root root
+    mkdir /tmp 0777 root root
+    mkdir /tmp/internal_sd 0755 root root
+    symlink /tmp/internal_sd /internal_sd
+    write /sys/class/android_usb/android0/enable 0
+
+on boot
+    # TWRP 2.3 can install ZIPs under /tmp without a recovery.fstab volume.
+    mount vfat /dev/block/mmcblk0p16 /tmp/internal_sd wait ro nosuid nodev utf8
+    start recovery
+
+service ueventd /sbin/ueventd
+    critical
+
+service recovery /sbin/recovery

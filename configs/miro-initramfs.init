@@ -1,0 +1,93 @@
+#!/sbin/busybox sh
+export PATH=/sbin:/bin:/usr/bin
+/sbin/busybox --install -s /sbin
+mkdir -p /proc /sys /dev /dev/pts /dev/shm /dev/input /dev/block /tmp /sysroot
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o mode=755 tmpfs /dev
+mkdir -p /dev/pts /dev/shm /dev/input /dev/block
+mount -t devpts devpts /dev/pts
+
+[ -c /dev/null ] || mknod -m 666 /dev/null c 1 3
+[ -c /dev/zero ] || mknod -m 666 /dev/zero c 1 5
+[ -c /dev/random ] || mknod -m 666 /dev/random c 1 8
+[ -c /dev/urandom ] || mknod -m 666 /dev/urandom c 1 9
+[ -c /dev/kmsg ] || mknod -m 644 /dev/kmsg c 1 11
+[ -c /dev/console ] || mknod -m 600 /dev/console c 5 1
+[ -c /dev/tty ] || mknod -m 666 /dev/tty c 5 0
+[ -c /dev/ptmx ] || mknod -m 666 /dev/ptmx c 5 2
+[ -c /dev/fb0 ] || mknod -m 666 /dev/fb0 c 29 0
+for i in 0 1 2 3 4 5 6 7; do
+  [ -c /dev/input/event$i ] || mknod -m 666 /dev/input/event$i c 13 $((64+i))
+done
+[ -b /dev/mmcblk0 ] || mknod -m 600 /dev/mmcblk0 b 179 0
+[ -b /dev/mmcblk0p3 ] || mknod -m 600 /dev/mmcblk0p3 b 179 3
+[ -b /dev/mmcblk0p10 ] || mknod -m 600 /dev/mmcblk0p10 b 179 10
+[ -b /dev/mmcblk0p11 ] || mknod -m 600 /dev/mmcblk0p11 b 179 11
+[ -b /dev/mmcblk0p15 ] || mknod -m 600 /dev/mmcblk0p15 b 179 15
+[ -b /dev/mmcblk0p16 ] || mknod -m 600 /dev/mmcblk0p16 b 179 16
+
+# GREEN LED + 100ms vibrate = kernel + /init started
+echo "01 5 1" > /sys/class/led/fih_led/control 2>/dev/null || true
+echo 100 > /sys/class/timed_output/vibrator/enable 2>/dev/null || true
+
+twrp_boot() {
+  echo 0 > /sys/class/android_usb/android0/enable 2>/dev/null || true
+  echo "01 5 0" > /sys/class/led/fih_led/control 2>/dev/null || true
+  echo "01 4 1" > /sys/class/led/fih_led/control 2>/dev/null || true
+  echo "Miro: starting TWRP from initramfs" > /dev/kmsg
+  # The Android init must see PID 1 and mount its own dev/proc/sys in this root.
+  exec /sbin/busybox chroot /twrp /init
+}
+
+if [ -x /twrp/init ]; then
+  case " $(cat /proc/cmdline) " in *" miro.recovery=1 "*) twrp_boot;; esac
+  if /sbin/miro-recovery-key; then
+    twrp_boot
+  fi
+fi
+
+# Official Sony Xperia Miro RNDIS config (0fce:7146, bDeviceClass 224)
+if [ -d /sys/class/android_usb/android0 ]; then
+  echo 0 > /sys/class/android_usb/android0/enable 2>/dev/null || true
+  echo Sony > /sys/class/android_usb/android0/f_rndis/manufacturer 2>/dev/null || true
+  echo 0fce > /sys/class/android_usb/android0/f_rndis/vendorID 2>/dev/null || true
+  echo 1 > /sys/class/android_usb/android0/f_rndis/wceis 2>/dev/null || true
+  echo 0fce > /sys/class/android_usb/android0/idVendor 2>/dev/null || true
+  echo 7146 > /sys/class/android_usb/android0/idProduct 2>/dev/null || true
+  echo rndis > /sys/class/android_usb/android0/functions 2>/dev/null || true
+  echo 224 > /sys/class/android_usb/android0/bDeviceClass 2>/dev/null || true
+  echo 1 > /sys/class/android_usb/android0/enable 2>/dev/null || true
+fi
+ifconfig rndis0 172.16.42.1 netmask 255.255.255.0 up 2>/dev/null || true
+
+# The block node already exists; retry the mount itself until eMMC is ready.
+i=0
+while ! mount -t ext4 -o rw /dev/mmcblk0p15 /sysroot 2>/tmp/mount.err; do
+  [ "$i" -lt 6 ] || break
+  sleep 1
+  i=$((i+1))
+done
+
+if [ -L /sysroot/sbin/init ] || [ -x /sysroot/sbin/init ]; then
+  request=/sysroot/var/lib/miro-recovery-once
+  if [ -x /twrp/init ] && [ -d "$request" ] && rmdir "$request" && umount /sysroot; then
+    twrp_boot
+  fi
+  mount --move /dev /sysroot/dev
+  mount --move /proc /sysroot/proc
+  mount --move /sys /sysroot/sys
+  exec switch_root /sysroot /sbin/init
+fi
+
+# Do not leave a mounted postmarketOS root behind when entering recovery.
+if [ -x /twrp/init ] &&
+   { ! grep -q ' /sysroot ' /proc/mounts || umount /sysroot; }; then
+  twrp_boot
+fi
+
+# Keep the boot failure indication without exposing an unauthenticated shell.
+echo "01 5 0" > /sys/class/led/fih_led/control 2>/dev/null || true
+echo "01 4 1" > /sys/class/led/fih_led/control 2>/dev/null || true
+echo "Miro: cannot mount the postmarketOS root filesystem" > /dev/kmsg
+while true; do sleep 10; done

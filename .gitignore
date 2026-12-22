@@ -1,0 +1,13 @@
+*.img
+*.zip
+*.ext4
+*.log
+*.pem
+*.key
+.env*
+.ssh/
+/out/
+/build/
+__pycache__/
+/miro-mkbootelf
+/miro-recovery-key

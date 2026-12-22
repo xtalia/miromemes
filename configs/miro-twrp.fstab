@@ -1,0 +1,3 @@
+# Only removable storage is exposed to the TWRP volume manager.
+# The postmarketOS root (p15), internal storage (p16), boot (p3), and Android volumes are not Android wipe targets.
+/external_sd vfat /dev/block/mmcblk1p1 /dev/block/mmcblk1

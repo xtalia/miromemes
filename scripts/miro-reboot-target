@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+
+description="Apply the Miro reboot target after filesystems are read-only"
+
+depend() {
+    after mount-ro
+    keyword -docker -podman -lxc -openvz -prefix -systemd-nspawn -vserver
+}
+
+start() {
+    local pending=/run/miro-reboot
+    [ "${RC_RUNLEVEL:-}" = shutdown ] && [ -d "$pending/bootloader" ] || return 0
+    rmdir "$pending/bootloader" "$pending" || return 1
+
+    # Never call RESTART2 over a writable root, Storage, or a mounted block image.
+    if ! awk '
+        $2 == "/" && $1 ~ /^\/dev\// && $4 ~ /(^|,)ro(,|$)/ { root_ro = 1 }
+        $1 ~ /^\/dev\// && $4 ~ /(^|,)rw(,|$)/ { writable = 1 }
+        END { exit !(root_ro && !writable) }
+    ' /proc/mounts; then
+        eerror "Miro Fastboot reboot canceled: block-backed filesystems are not all read-only."
+        return 1
+    fi
+    ebegin "Rebooting Miro to Fastboot"
+    /usr/local/libexec/miro-restart2 --apply
+    eend $?
+}

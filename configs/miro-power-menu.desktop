@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Power menu
+Name[ru]=Питание Miro
+Exec=/usr/local/bin/miro-power-menu
+Icon=system-shutdown
+Categories=System;Utility;
+OnlyShowIn=XFCE;
+Terminal=false
